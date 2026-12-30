@@ -515,10 +515,11 @@ than trusting the checklist to be remembered.
 **`--start-build` refuses a commit CI hasn't passed.** It resolves the head
 of `origin/<branch>` with `git ls-remote` — the remote, not the local ref,
 because that is what Xcode Cloud clones — and asks GitHub for that commit's
-check runs. Red blocks. **Pending blocks just as hard**, which is the case
+`ci.yml` run, ignoring the Dependabot and CodeQL jobs GitHub files on the
+same commit. Red blocks. **Pending blocks just as hard**, which is the case
 that actually comes up: CI here is about a minute and a build is thirteen,
 so "push, then ask for a build" is the normal rhythm. Not being able to tell
-also blocks — no `gh`, no checks on the commit, an API error — because "I
+also blocks — no `gh`, no CI run on the commit, an API error — because "I
 could not verify" is not "verified fine". `--confirm` overrides all of it,
 which is deliberate: the urgent-fix exception above is real, and a gate with
 no override gets worked around instead of used.
