@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import playerStatsFixture from '@/lib/__fixtures__/espn-player-stats.json';
 import rosterFixture from '@/lib/__fixtures__/espn-roster.json';
+import postseasonFixture from '@/lib/__fixtures__/espn-schedule-postseason.json';
 import scheduleFixture from '@/lib/__fixtures__/espn-schedule.json';
 import standingsFixture from '@/lib/__fixtures__/espn-standings.json';
 import teamFixture from '@/lib/__fixtures__/espn-team.json';
@@ -75,7 +76,7 @@ afterEach(() => {
 describe('ESPN parsers degrade to empty on a malformed response', () => {
   const emptyArrayParsers: [string, (id: string, league: League) => Promise<unknown[]>][] = [
     ['fetchTeamRoster', fetchTeamRoster],
-    ['fetchTeamSchedule', fetchTeamSchedule],
+    ['fetchTeamSchedule', async (id, league) => (await fetchTeamSchedule(id, league)).games],
     ['fetchTeamArticles', fetchTeamArticles],
     // League-wide takes no entity id; it shares the id-taking shape here so
     // it runs the same gauntlet. Uncached, so no freshId is needed either.
@@ -295,7 +296,7 @@ describe('ESPN parsers on a well-formed response', () => {
   it('fetchTeamSchedule resolves opponents and skips events without one', async () => {
     respondWith(scheduleFixture);
 
-    const games = await fetchTeamSchedule('194', DEFAULT_LEAGUE);
+    const { games } = await fetchTeamSchedule('194', DEFAULT_LEAGUE);
 
     expect(games.map((g) => g.id)).toEqual(['401628461', '401628462', '401628999', '401629001', '401629002']);
     // A regulation win at home: ESPN's object-shaped score, its winner
@@ -390,12 +391,111 @@ describe('ESPN parsers on a well-formed response', () => {
       ],
     });
 
-    const games = await fetchTeamSchedule('x', DEFAULT_LEAGUE, { force: true });
+    const { games } = await fetchTeamSchedule('x', DEFAULT_LEAGUE, { force: true });
 
     // `completed` still says it is over, so the state follows it — but with
     // no usable score and no real winner flag there is no result to show.
     expect(games[0]).toMatchObject({ state: 'post', statusShort: '', score: null, result: null, record: null });
     expect(games[1].record).toBeNull();
+  });
+
+  describe('fetchTeamSchedule joins the regular season and the postseason', () => {
+    const event = (id: string, date: string) => ({
+      id,
+      date,
+      competitions: [
+        {
+          competitors: [
+            { homeAway: 'home', team: { id: 'us', displayName: 'Us', shortDisplayName: 'Us' } },
+            { homeAway: 'away', team: { id: 'them', displayName: 'Them', shortDisplayName: 'Them' } },
+          ],
+        },
+      ],
+    });
+    const REGULAR = { events: [event('r1', '2026-09-05T16:00Z'), event('r2', '2026-11-28T17:00Z')] };
+
+    /** Answers each half separately; an `Error` body is a request that never came back. */
+    function respondBySeasonType(regular: unknown, postseason: unknown) {
+      const fetchMock = vi.fn(async (input: unknown) => {
+        const body = String(input).includes('seasontype=3') ? postseason : regular;
+        if (body instanceof Error) throw body;
+        if (typeof body === 'number') return { ok: false, status: body, json: async () => null };
+        return { ok: true, status: 200, json: async () => body };
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      return fetchMock;
+    }
+    const ids = (schedule: { games: { id: string }[] }) => schedule.games.map((g) => g.id);
+
+    it('merges both, drops repeats, and sorts by date', async () => {
+      respondBySeasonType(
+        { events: [event('r2', '2026-11-28T17:00Z'), event('bad-date', 'TBD'), event('r1', '2026-09-05T16:00Z')] },
+        { events: [event('bowl', '2027-01-01T21:00Z'), event('r2', '2026-11-28T17:00Z'), event('first-round', '2026-12-19T01:00Z')] },
+      );
+      const schedule = await fetchTeamSchedule(freshId(), DEFAULT_LEAGUE);
+      expect(ids(schedule)).toEqual(['r1', 'r2', 'first-round', 'bowl', 'bad-date']);
+      expect(schedule.postseasonMissing).toBe(false);
+    });
+
+    it('treats an empty postseason as a complete schedule, and caches it', async () => {
+      const fetchMock = respondBySeasonType(REGULAR, { events: [] });
+      const id = freshId();
+      const schedule = await fetchTeamSchedule(id, DEFAULT_LEAGUE);
+      expect(ids(schedule)).toEqual(['r1', 'r2']);
+      expect(schedule.postseasonMissing).toBe(false);
+      await fetchTeamSchedule(id, DEFAULT_LEAGUE);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['a 503', 503],
+      ['a request that never came back', new Error('aborted')],
+    ])('keeps the regular season when only the postseason fails with %s, without caching it', async (_label, failure) => {
+      const id = freshId();
+      respondBySeasonType(REGULAR, failure);
+      // Two callers share one request, and both get the partial schedule.
+      const [first, second] = await Promise.all([
+        fetchTeamSchedule(id, DEFAULT_LEAGUE),
+        fetchTeamSchedule(id, DEFAULT_LEAGUE),
+      ]);
+      expect(ids(first)).toEqual(['r1', 'r2']);
+      expect(first.postseasonMissing).toBe(true);
+      expect(second).toEqual(first);
+
+      respondBySeasonType(REGULAR, { events: [event('bowl', '2027-01-01T21:00Z')] });
+      const retried = await fetchTeamSchedule(id, DEFAULT_LEAGUE);
+      expect(ids(retried)).toEqual(['r1', 'r2', 'bowl']);
+      expect(retried.postseasonMissing).toBe(false);
+    });
+
+    it('throws when the regular season fails, even if the postseason answered', async () => {
+      respondBySeasonType(503, { events: [event('bowl', '2027-01-01T21:00Z')] });
+      await expect(fetchTeamSchedule(freshId(), DEFAULT_LEAGUE)).rejects.toThrow(/responded 503/);
+    });
+
+    it('reads a playoff game, a neutral-site bowl, and an undecided opponent', async () => {
+      respondBySeasonType({ events: [] }, postseasonFixture);
+      const { games } = await fetchTeamSchedule('251', DEFAULT_LEAGUE);
+
+      expect(games[0]).toMatchObject({
+        opponentShortName: 'Boise St',
+        homeAway: 'home',
+        score: { own: 44, opponent: 18 },
+        result: 'W',
+        record: '11-3',
+      });
+      // Neutral to the reader, but still ESPN's away side, which is the
+      // side its moneyline is filed under.
+      expect(games[1]).toMatchObject({ opponentShortName: 'Wake Forest', homeAway: 'neutral', side: 'away', state: 'pre' });
+      expect(games[2]).toMatchObject({
+        opponentShortName: 'TBD',
+        opponentLogoUrl: null,
+        homeAway: 'neutral',
+        state: 'pre',
+        score: null,
+        result: null,
+      });
+    });
   });
 
   it('competitorScore reads the schedule object, the scoreboard string, and nothing else', () => {

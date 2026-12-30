@@ -21,6 +21,11 @@ export interface ScheduledGame {
   opponentShortName: string; // "Michigan"
   opponentLogoUrl: string | null;
   homeAway: 'home' | 'away' | 'neutral';
+  /**
+   * Which side ESPN files us under, which it does even at a neutral site.
+   * Odds are keyed by it, so this and not `homeAway` picks our moneyline.
+   */
+  side: 'home' | 'away';
   network: string | null;
   /** ESPN's long form: "Sat, September 5th at 12:30 PM EDT", or just "Final". */
   statusDetail: string;
@@ -40,6 +45,16 @@ export interface ScheduledGame {
   /** Our overall record *after* this game — "2-1" — as ESPN files it on the event. */
   record: string | null;
   odds: Odds | null;
+}
+
+export interface TeamSchedule {
+  /** Regular season and postseason together, earliest first. */
+  games: ScheduledGame[];
+  /**
+   * The postseason request failed, so `games` may be missing a bowl or a
+   * playoff game. False when ESPN answered that there are none.
+   */
+  postseasonMissing: boolean;
 }
 
 interface RawTeamRef {
@@ -116,17 +131,22 @@ interface RawEvent {
   competitions?: RawCompetition[];
 }
 
+/** ESPN's `seasontype` values. The endpoint answers for one at a time. */
+const REGULAR_SEASON = 2;
+const POSTSEASON = 3;
+
 /**
- * ESPN's team-scoped schedule. Same public site API as the rest of the app.
+ * One season type of ESPN's team-scoped schedule. Same public site API as the rest of the app.
  * Odds aren't included here — they're fetched separately per game, since
  * ESPN only publishes them once a sportsbook has posted a line (often not
  * until close to kickoff), so most future games come back with none.
  */
-async function fetchTeamScheduleUncached(
+async function fetchSeasonType(
   teamId: string,
   league: League,
+  seasonType: number,
 ): Promise<ScheduledGame[]> {
-  const url = `https://site.api.espn.com/apis/site/v2/sports/${espnSitePath(league)}/teams/${teamId}/schedule?seasontype=2`;
+  const url = `https://site.api.espn.com/apis/site/v2/sports/${espnSitePath(league)}/teams/${teamId}/schedule?seasontype=${seasonType}`;
   const response = await fetchWithTimeout(url);
   if (!response.ok) throw new Error(`Schedule responded ${response.status}`);
   const json = await response.json();
@@ -143,9 +163,8 @@ async function fetchTeamScheduleUncached(
     // bracket game), which used to throw on opponent.team.displayName below.
     if (!opponent?.team) continue;
 
-    const homeAway: ScheduledGame['homeAway'] = competition.neutralSite
-      ? 'neutral'
-      : (self?.homeAway ?? 'home');
+    const side = self?.homeAway ?? 'home';
+    const homeAway: ScheduledGame['homeAway'] = competition.neutralSite ? 'neutral' : side;
 
     const statusType = competition.status?.type;
     const completed = statusType?.completed ?? false;
@@ -170,6 +189,7 @@ async function fetchTeamScheduleUncached(
       opponentShortName: opponent.team.shortDisplayName,
       opponentLogoUrl: opponent.team.logos?.[0]?.href ?? null,
       homeAway,
+      side,
       network: competition.broadcasts?.[0]?.media?.shortName ?? null,
       statusDetail: statusType?.detail ?? '',
       statusShort: str(statusType?.shortDetail) ?? statusType?.detail ?? '',
@@ -188,6 +208,56 @@ async function fetchTeamScheduleUncached(
   }
 
   return games;
+}
+
+/** Earliest first; a date that doesn't parse goes last rather than scrambling the rest. */
+function byDate(a: ScheduledGame, b: ScheduledGame): number {
+  const at = Date.parse(a.date);
+  const bt = Date.parse(b.date);
+  if (Number.isNaN(at) || Number.isNaN(bt)) return Number(Number.isNaN(at)) - Number(Number.isNaN(bt));
+  return at - bt;
+}
+
+/**
+ * Carries a schedule whose postseason half failed out of the cache loader.
+ * Thrown rather than returned because the cache keeps whatever resolves,
+ * and a schedule missing its bowl game must not be kept as the whole one.
+ */
+class PartialScheduleError extends Error {
+  readonly schedule: TeamSchedule;
+
+  constructor(schedule: TeamSchedule) {
+    super('Postseason schedule failed to load');
+    this.schedule = schedule;
+  }
+}
+
+/**
+ * Regular season and postseason, which ESPN only serves separately: asked
+ * for season type 2 it leaves out every bowl and playoff game (checked live
+ * against Indiana 2026 and the Bills 2025, 2026-12-29).
+ *
+ * The regular season is the schedule, so its failure is the caller's error.
+ * The postseason is an addition to it: most of the year it is legitimately
+ * empty, and when it fails the regular season is still worth showing.
+ * A fixed pair, so plain `allSettled` rather than `mapWithConcurrency`.
+ */
+async function fetchTeamScheduleUncached(teamId: string, league: League): Promise<TeamSchedule> {
+  const [regular, postseason] = await Promise.allSettled([
+    fetchSeasonType(teamId, league, REGULAR_SEASON),
+    fetchSeasonType(teamId, league, POSTSEASON),
+  ]);
+  if (regular.status === 'rejected') throw regular.reason;
+
+  const postseasonMissing = postseason.status === 'rejected';
+  const byId = new Map<string, ScheduledGame>();
+  for (const game of [...regular.value, ...(postseasonMissing ? [] : postseason.value)]) {
+    if (!byId.has(game.id)) byId.set(game.id, game);
+  }
+  const schedule = { games: [...byId.values()].sort(byDate), postseasonMissing };
+
+  if (postseasonMissing) throw new PartialScheduleError(schedule);
+  return schedule;
 }
 
 interface RawTeamOddsSide {
@@ -218,22 +288,32 @@ interface RawOddsRoot {
 const SCHEDULE_TTL_MS = 3 * 60 * 1000;
 // Bounded for the same reason as the other visited-team caches: the TTL
 // bounds staleness, not size, and the key grows with the teams a user opens.
-const scheduleCache = createEntityCache<string, ScheduledGame[]>({ ttlMs: SCHEDULE_TTL_MS, maxEntries: 100 });
+const scheduleCache = createEntityCache<string, TeamSchedule>({ ttlMs: SCHEDULE_TTL_MS, maxEntries: 100 });
 
 /**
  * Deliberately lets a failure escape rather than caching an empty schedule:
  * per the error-policy note in AGENTS.md, a source that should retry on the
  * next call must throw out of the loader. An empty schedule cached for three
  * minutes would look like a team with no games.
+ *
+ * A schedule missing only its postseason is returned, marked, and not
+ * cached, so the next call asks for both halves again.
  */
 export async function fetchTeamSchedule(
   teamId: string,
   league: League,
   options?: { force?: boolean },
-): Promise<ScheduledGame[]> {
-  return scheduleCache.get(espnCacheKey(league, teamId), () => fetchTeamScheduleUncached(teamId, league), {
-    force: options?.force,
-  });
+): Promise<TeamSchedule> {
+  try {
+    return await scheduleCache.get(
+      espnCacheKey(league, teamId),
+      () => fetchTeamScheduleUncached(teamId, league),
+      { force: options?.force },
+    );
+  } catch (err) {
+    if (err instanceof PartialScheduleError) return err.schedule;
+    throw err;
+  }
 }
 
 /**

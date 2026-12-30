@@ -42,7 +42,7 @@ least-recently-used on insert.
 |---|---|---|---|---|
 | National feed pool | `lib/source-catalog.ts` | League — one entry per league with a national pool (curated RSS feeds plus ESPN's league-wide news API, merged), 4 today (Big Ten, SEC, Big 12, NFL). A league with neither returns uncached and takes no slot | 50 | 3 minutes |
 | Per-team news pool | `lib/team-news-pool.ts` | Sport + league path + team ID | 50 | 3 minutes |
-| Team schedules | `lib/schedule.ts` | Sport + league path + team ID | 100 | 3 minutes |
+| Team schedules (regular season and postseason) | `lib/schedule.ts` | Sport + league path + team ID | 100 | 3 minutes; not kept at all if the postseason half failed |
 | Live scoreboards | `lib/scoreboard.ts` | League — one board per league you follow something in, fetched only while the home screen is open and a followed game is on or near. Keyed by league rather than sport path, since conferences of one sport have separate boards | 50 (headroom; the catalog is the real ceiling) | 30 seconds |
 | Game summaries | `lib/game-summary.ts` | Sport + league path + event ID — one per game screen opened. Each entry is a whole game's drives and plays, so the cap is small | 20 | 15 seconds |
 | Last-looked markers | `lib/game-markers.ts` | Sport + league path + event ID. Not a fetch cache: a single play id per game, overwritten each time you leave that game's screen and dropped when the game ends. Not persisted, so a cold launch mid-game shows the whole game instead | 20, oldest out | None (process lifetime) |
