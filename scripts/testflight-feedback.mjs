@@ -640,18 +640,24 @@ async function workflowToolchain(token, workflow, creds) {
  * remembers to type. `--start-build` just POSTed a ciBuildRuns and Apple
  * built whatever the remote had — green, red, or still running.
  *
- * Three things worth knowing about how this checks:
+ * Four things worth knowing about how this checks:
  *
  * - **It asks the remote, not the local ref.** `git rev-parse origin/main`
  *   answers from the last fetch, which can be hours stale; Xcode Cloud
  *   clones what is actually there. `git ls-remote` is the only answer that
  *   matches what will be built.
+ * - **It asks for the ci.yml run, not for the commit's check runs.** GitHub
+ *   files every Actions job on a commit in that one list, including the
+ *   Dependabot and weekly CodeQL jobs that keep landing on whatever main's
+ *   head is. Four failed Dependabot jobs once blocked a commit whose CI was
+ *   green, and by then the list had outgrown its 30-item page, so the CI
+ *   result was not even in what this read.
  * - **Pending blocks as firmly as red.** CI here is ~60 seconds and a build
  *   is ~13 minutes, so "pushed, then immediately asked for a build" is the
  *   normal case rather than the rare one — and a run still in flight tells
  *   you nothing. Treating it as acceptable would make the gate a coin flip
  *   exactly when it matters.
- * - **It fails closed when it cannot tell.** No `gh`, no check runs on the
+ * - **It fails closed when it cannot tell.** No `gh`, no CI run on the
  *   commit, an API error: all block. "I could not verify" is not "verified
  *   fine", and the whole reason this file hard-fails on a missing verdict
  *   token rather than warning is that a build which looks healthy is worse
@@ -703,7 +709,12 @@ function ciPreflight() {
   try {
     const raw = execFileSync(
       'gh',
-      ['api', `/repos/${slug}/commits/${remoteSha}/check-runs`, '--jq', '.check_runs'],
+      [
+        'api',
+        `/repos/${slug}/actions/workflows/ci.yml/runs?head_sha=${remoteSha}&branch=${BRANCH}&event=push`,
+        '--jq',
+        '.workflow_runs',
+      ],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
     );
     runs = JSON.parse(raw);
@@ -723,35 +734,34 @@ function ciPreflight() {
       ok: false,
       sha: short,
       notes,
-      reason: `no CI checks have run on ${short} at all — nothing has verified this commit`,
+      reason: `CI has not run on ${short} at all — nothing has verified this commit`,
     };
   }
 
-  const pending = runs.filter((r) => r.status !== 'completed');
-  const failed = runs.filter(
-    (r) => r.status === 'completed' && !['success', 'neutral', 'skipped'].includes(r.conclusion),
-  );
+  // One push is one run, and a re-run updates it in place. Should there ever
+  // be two, the newest is the current answer.
+  const run = runs.reduce((a, b) => (b.created_at > a.created_at ? b : a));
 
-  if (pending.length > 0) {
+  if (run.status !== 'completed') {
     return {
       ok: false,
       sha: short,
       notes,
       reason:
-        `CI is still running on ${short}: ${pending.map((r) => `${r.name} (${r.status})`).join(', ')}\n` +
+        `CI is still running on ${short} (${run.status}): ${run.html_url}\n` +
         `  It takes about a minute. An Xcode Cloud run takes thirteen.`,
     };
   }
-  if (failed.length > 0) {
+  if (run.conclusion !== 'success') {
     return {
       ok: false,
       sha: short,
       notes,
-      reason: `CI failed on ${short}: ${failed.map((r) => `${r.name} (${r.conclusion})`).join(', ')}`,
+      reason: `CI did not pass on ${short} (${run.conclusion}): ${run.html_url}`,
     };
   }
 
-  return { ok: true, sha: short, notes, checks: runs.length };
+  return { ok: true, sha: short, notes, url: run.html_url };
 }
 
 /** Ask Xcode Cloud for a build. The workflow has no automatic trigger. */
@@ -759,7 +769,7 @@ async function startBuild(token, app, creds) {
   const pre = ciPreflight();
   for (const note of pre.notes ?? []) console.log(`note: ${note}`);
   if (pre.ok) {
-    console.log(`CI is green on ${pre.sha} (${pre.checks} checks).\n`);
+    console.log(`CI is green on ${pre.sha}: ${pre.url}\n`);
   } else if (CONFIRM) {
     console.log(`Preflight: ${pre.reason}\n  Overridden by --confirm.\n`);
   } else {
