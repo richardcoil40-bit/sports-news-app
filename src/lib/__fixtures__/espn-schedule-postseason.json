@@ -1,0 +1,215 @@
+{
+  "team": {
+    "id": "251",
+    "displayName": "Texas Longhorns"
+  },
+  "events": [
+    {
+      "id": "401874297",
+      "date": "2026-12-19T20:30Z",
+      "seasonType": {
+        "type": 3
+      },
+      "competitions": [
+        {
+          "neutralSite": false,
+          "notes": [
+            {
+              "headline": "College Football Playoff First Round Game"
+            }
+          ],
+          "competitors": [
+            {
+              "homeAway": "home",
+              "winner": true,
+              "score": {
+                "value": 44,
+                "displayValue": "44"
+              },
+              "record": [
+                {
+                  "type": "total",
+                  "displayValue": "11-3"
+                },
+                {
+                  "type": "vsconf",
+                  "displayValue": "7-2"
+                }
+              ],
+              "team": {
+                "id": "251",
+                "abbreviation": "TEX",
+                "displayName": "Texas Longhorns",
+                "shortDisplayName": "Texas",
+                "logos": [
+                  {
+                    "href": "https://a.espncdn.com/i/teamlogos/ncaa/500/251.png"
+                  }
+                ]
+              }
+            },
+            {
+              "homeAway": "away",
+              "winner": false,
+              "score": {
+                "value": 18,
+                "displayValue": "18"
+              },
+              "record": [
+                {
+                  "type": "total",
+                  "displayValue": "11-3"
+                },
+                {
+                  "type": "vsconf",
+                  "displayValue": "6-1"
+                }
+              ],
+              "team": {
+                "id": "68",
+                "abbreviation": "BOIS",
+                "displayName": "Boise State Broncos",
+                "shortDisplayName": "Boise St",
+                "logos": [
+                  {
+                    "href": "https://a.espncdn.com/i/teamlogos/ncaa/500/68.png"
+                  }
+                ]
+              }
+            }
+          ],
+          "broadcasts": [
+            {
+              "media": {
+                "shortName": "TNT"
+              }
+            }
+          ],
+          "status": {
+            "type": {
+              "name": "STATUS_FINAL",
+              "state": "post",
+              "completed": true,
+              "detail": "Final",
+              "shortDetail": "Final"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "401874321",
+      "date": "2027-01-02T01:00Z",
+      "seasonType": {
+        "type": 3
+      },
+      "competitions": [
+        {
+          "neutralSite": true,
+          "notes": [
+            {
+              "headline": "College Football Playoff Quarterfinal at the Rose Bowl Game Pres. by Prudential"
+            }
+          ],
+          "competitors": [
+            {
+              "homeAway": "home",
+              "team": {
+                "id": "154",
+                "abbreviation": "WAKE",
+                "displayName": "Wake Forest Demon Deacons",
+                "shortDisplayName": "Wake Forest",
+                "logos": [
+                  {
+                    "href": "https://a.espncdn.com/i/teamlogos/ncaa/500/154.png"
+                  }
+                ]
+              }
+            },
+            {
+              "homeAway": "away",
+              "team": {
+                "id": "251",
+                "abbreviation": "TEX",
+                "displayName": "Texas Longhorns",
+                "shortDisplayName": "Texas",
+                "logos": [
+                  {
+                    "href": "https://a.espncdn.com/i/teamlogos/ncaa/500/251.png"
+                  }
+                ]
+              }
+            }
+          ],
+          "broadcasts": [
+            {
+              "media": {
+                "shortName": "ESPN"
+              }
+            }
+          ],
+          "status": {
+            "type": {
+              "name": "STATUS_SCHEDULED",
+              "state": "pre",
+              "completed": false,
+              "detail": "Fri, January 1st at 8:00 PM EST",
+              "shortDetail": "1/1 - 8:00 PM EST"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "401874300",
+      "date": "2027-01-15T00:30Z",
+      "seasonType": {
+        "type": 3
+      },
+      "competitions": [
+        {
+          "neutralSite": true,
+          "notes": [
+            {
+              "headline": "College Football Playoff Semifinal at the Capital One Orange Bowl"
+            }
+          ],
+          "competitors": [
+            {
+              "homeAway": "home",
+              "team": {
+                "id": "-1",
+                "abbreviation": "TBD",
+                "displayName": "TBD",
+                "shortDisplayName": "TBD"
+              }
+            },
+            {
+              "homeAway": "away",
+              "team": {
+                "id": "251",
+                "abbreviation": "TEX",
+                "displayName": "Texas Longhorns",
+                "shortDisplayName": "Texas",
+                "logos": [
+                  {
+                    "href": "https://a.espncdn.com/i/teamlogos/ncaa/500/251.png"
+                  }
+                ]
+              }
+            }
+          ],
+          "status": {
+            "type": {
+              "name": "STATUS_SCHEDULED",
+              "state": "pre",
+              "completed": false,
+              "detail": "Thu, January 14th at 7:30 PM EST",
+              "shortDetail": "1/14 - 7:30 PM EST"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

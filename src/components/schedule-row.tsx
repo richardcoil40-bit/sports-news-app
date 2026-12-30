@@ -99,7 +99,7 @@ export function ScheduleRow({ game, onPress }: { game: ScheduledGame; onPress?: 
             {game.odds.overUnder ? ` · O/U ${game.odds.overUnder}` : ''}
           </ThemedText>
           <ThemedText type="small" themeColor="textSecondary" style={styles.meta}>
-            ML {moneylineLabel(game.homeAway === 'away' ? game.odds.awayMoneyline : game.odds.homeMoneyline)}
+            ML {moneylineLabel(game.side === 'away' ? game.odds.awayMoneyline : game.odds.homeMoneyline)}
           </ThemedText>
         </View>
       ) : game.state === 'pre' ? (

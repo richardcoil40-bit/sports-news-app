@@ -9,6 +9,7 @@ import { ScheduledGame } from '@/lib/schedule';
 
 export function ScheduleTab({
   games,
+  postseasonMissing,
   loading,
   error,
   accentColor,
@@ -16,6 +17,8 @@ export function ScheduleTab({
   onOpenGame,
 }: {
   games: ScheduledGame[] | null;
+  /** The bowl and playoff games failed to load, so `games` may be short. */
+  postseasonMissing: boolean;
   /** When `games` was fetched — which game is today's is judged against it. */
   checkedAt: number;
   loading: boolean;
@@ -60,6 +63,16 @@ export function ScheduleTab({
             {error ? "Couldn't load the schedule right now. Try again later." : 'No schedule found.'}
           </ThemedText>
         </Centered>
+      }
+      // At the end because that is where the missing games would be.
+      ListFooterComponent={
+        postseasonMissing ? (
+          <Centered>
+            <ThemedText themeColor="textSecondary" style={tabStyles.centeredText}>
+              {"Couldn't load bowl or playoff games. Leave this team and come back to try again."}
+            </ThemedText>
+          </Centered>
+        ) : null
       }
       contentContainerStyle={tabStyles.listContent}
     />

@@ -26,7 +26,7 @@ import {
   withClaimTypes,
 } from '@/lib/claim-type';
 import { Player, fetchTeamRoster } from '@/lib/roster';
-import { fetchGameOdds, fetchTeamSchedule, ScheduledGame } from '@/lib/schedule';
+import { fetchGameOdds, fetchTeamSchedule, TeamSchedule } from '@/lib/schedule';
 import { clusterArticles, leadsWithDuplicates } from '@/lib/cluster';
 import { balanceBySource } from '@/lib/source-balance';
 import { withTeamMentions } from '@/lib/team-mentions';
@@ -142,10 +142,10 @@ export default function TeamScreen() {
   // `checkedAt` is read here, when the schedule lands, for the same reason
   // `recent` is above: the schedule tab decides which game is today's, and
   // reading the clock during render is impure.
-  const schedule = useAsync<{ games: ScheduledGame[]; checkedAt: number }>(async (publish) => {
-    const games = await fetchTeamSchedule(params.id, league);
+  const schedule = useAsync<TeamSchedule & { checkedAt: number }>(async (publish) => {
+    const { games, postseasonMissing } = await fetchTeamSchedule(params.id, league);
     const checkedAt = Date.now();
-    publish({ games, checkedAt });
+    publish({ games, postseasonMissing, checkedAt });
 
     // Odds for just the next few upcoming games — fetching every game
     // on the schedule (a dozen-plus separate requests) was overkill
@@ -160,6 +160,7 @@ export default function TeamScreen() {
     );
     return {
       games: games.map((g) => (oddsByGameId.has(g.id) ? { ...g, odds: oddsByGameId.get(g.id)! } : g)),
+      postseasonMissing,
       checkedAt,
     };
   });
@@ -328,6 +329,7 @@ export default function TeamScreen() {
         {tab === 'schedule' ? (
           <ScheduleTab
             games={schedule.data?.games ?? null}
+            postseasonMissing={schedule.data?.postseasonMissing ?? false}
             checkedAt={schedule.data?.checkedAt ?? 0}
             loading={schedule.data === null && !schedule.error}
             error={schedule.error}
