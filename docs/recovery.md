@@ -69,6 +69,7 @@ passes that gate.
   | `build-29` | `1be8f05` | 1.0.1 (29): internal group only, superseded by 30 the same evening |
   | `build-30` | `60d4a9b` | 1.0.1 (30) |
   | `build-31` | `6ad2b63` | 1.0.1 (31): live games |
+  | `build-32` | `1f2aa7e` | 1.0.1 (32): stat leaders, schedule scores and scrolling fixes |
 
   Builds 29 and 30 were not tagged at release. Their tags were added on
   2026-09-23 from Xcode Cloud's run history and TestFlight's group state,
